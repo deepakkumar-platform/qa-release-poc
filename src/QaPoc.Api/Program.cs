@@ -6,7 +6,7 @@ var cs = builder.Configuration.GetConnectionString("Default")
 builder.Services.AddSingleton(new OrderRepository(cs));
 var app = builder.Build();
 
-app.MapGet("/", () => "QaPoc API is running");
+app.MapGet("/", () => "QaPoc API is running (KAN-1)");
 
 app.MapGet("/health", async (OrderRepository repo) =>
 {
