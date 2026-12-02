@@ -21,6 +21,7 @@ AS
 BEGIN
     EXEC tSQLt.FakeTable 'dbo.Orders';
     EXEC dbo.usp_CreateOrder @CustomerName = N'Cy', @Subtotal = 10;
-    EXEC tSQLt.AssertEquals @Expected = 1, @Actual = (SELECT COUNT(*) FROM dbo.Orders);
+    DECLARE @n INT = (SELECT COUNT(*) FROM dbo.Orders);
+    EXEC tSQLt.AssertEquals @Expected = 1, @Actual = @n;
 END;
 GO

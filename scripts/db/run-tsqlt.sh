@@ -6,7 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"; root="$here/../.."
 source "$here/sql.sh"
 C="$1"; PORT="$2"; DACPAC="$3"; OUT="${4:-tsqlt-out}"; DB=QaPoc_tsqlt; mkdir -p "$OUT"
 
-sql "$C" -Q "CREATE DATABASE $DB"
+sql "$C" -Q "IF DB_ID('$DB') IS NOT NULL DROP DATABASE $DB; CREATE DATABASE $DB"
 echo "== deploy dacpac to temp DB"
 sqlpackage /Action:Publish /SourceFile:"$DACPAC" /TargetConnectionString:"Server=localhost,$PORT;Database=$DB;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True;Encrypt=False" /Quiet
 echo "== install tSQLt"
