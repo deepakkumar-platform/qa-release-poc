@@ -44,3 +44,5 @@ app.MapPost("/api/orders", async (CreateOrder body, OrderRepository repo) =>
 app.Run();
 
 public record CreateOrder(string CustomerName, decimal Subtotal);
+
+// Live demo change (KAN-1)
