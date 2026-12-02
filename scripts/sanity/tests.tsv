@@ -1,0 +1,17 @@
+# tier	name	method	path	body	expect_status	jq_assertion (must output true; "-" = none)
+critical	health endpoint is healthy	GET	/health	-	200	.status=="Healthy"
+critical	database is reachable	GET	/health	-	200	.db=="up"
+critical	create order works	POST	/api/orders	{"customerName":"Sanity","subtotal":600}	201	.total==540
+critical	order can be read back	GET	/api/orders/1	-	200	.id==1
+standard	root responds	GET	/	-	200	-
+standard	version endpoint responds	GET	/api/version	-	200	.version!=null
+standard	quote 0 has no discount	GET	/api/quote?subtotal=0	-	200	.discountRate==0
+standard	quote 99.99 has no discount	GET	/api/quote?subtotal=99.99	-	200	.discountRate==0
+standard	quote 100 gets 5%	GET	/api/quote?subtotal=100	-	200	.discountRate==0.05
+standard	quote 500 gets 10%	GET	/api/quote?subtotal=500	-	200	.discountRate==0.1
+standard	quote total is discounted	GET	/api/quote?subtotal=600	-	200	.total==540
+standard	negative quote rejected	GET	/api/quote?subtotal=-5	-	400	-
+standard	invalid order rejected	POST	/api/orders	{"customerName":"","subtotal":5}	400	-
+standard	unknown order is 404	GET	/api/orders/999999	-	404	-
+standard	orders list responds	GET	/api/orders	-	200	type=="array"
+standard	small order has no discount	POST	/api/orders	{"customerName":"Sanity","subtotal":10}	201	.total==10

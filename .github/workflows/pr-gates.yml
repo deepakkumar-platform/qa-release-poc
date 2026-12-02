@@ -1,0 +1,94 @@
+name: PR gates (CI)
+
+# Runs on every PR into qa. All jobs must be green before the PR can merge.
+on:
+  pull_request:
+    branches: [qa]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  jira-gate:
+    name: Jira gate
+    runs-on: ubuntu-latest
+    env:
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find Jira key (PR title, branch name, or body)
+        id: key
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          source scripts/jira/lib.sh
+          key=$(extract_key "$TITLE" "$BRANCH" "$BODY" || true)
+          [[ -n "$key" ]] || fail "No Jira key (e.g. KAN-1) in PR title, branch name or body"
+          echo "key=$key" >> "$GITHUB_OUTPUT"; echo "Jira ticket: $key"
+      - name: Ticket status must be "Ready for QA"
+        run: scripts/jira/check-status.sh "${{ steps.key.outputs.key }}" "Ready for QA"
+      - name: Fix Version set and release approved
+        run: scripts/jira/check-release.sh "${{ steps.key.outputs.key }}"
+
+  nunit:
+    name: NUnit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - run: dotnet test QaPoc.sln --logger "trx;LogFileName=nunit.trx" --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: nunit-results, path: TestResults }
+
+  jest:
+    name: Jest tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+        working-directory: web
+      - run: npx jest --ci
+        working-directory: web
+
+  tsqlt:
+    name: tSQLt tests (temporary SQL Server)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - run: dotnet tool install -g microsoft.sqlpackage
+      - run: dotnet build database/QaPoc.Database -c Release
+      - name: Start temporary SQL Server, deploy dacpac, run tSQLt
+        run: |
+          source scripts/db/sql.sh
+          start_sql tmp-sql 1433
+          scripts/db/run-tsqlt.sh tmp-sql 1433 database/QaPoc.Database/bin/Release/QaPoc.Database.dacpac tsqlt-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tsqlt-results, path: tsqlt-out }
+
+  # Final job: after every gate is green, ask for the human merge approval (environment protection)
+  # and then switch on GitHub auto-merge. Branch protection still decides WHEN it actually merges.
+  auto-merge:
+    name: Auto-merge when approved
+    needs: [jira-gate, nunit, jest, tsqlt]
+    runs-on: ubuntu-latest
+    environment: qa-merge-approval
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable auto-merge (squash)
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: gh pr merge "${{ github.event.pull_request.number }}" --auto --squash --repo "${{ github.repository }}"

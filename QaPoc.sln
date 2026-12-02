@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{4995AB96-9F06-4351-B05B-1931626AFB05}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QaPoc.Api", "src\QaPoc.Api\QaPoc.Api.csproj", "{451D8474-81AF-44E7-8D64-28607FBAC598}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{1A207329-0982-48AF-906C-E17401F66A0B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QaPoc.Api.Tests", "tests\QaPoc.Api.Tests\QaPoc.Api.Tests.csproj", "{9D8447AA-9DE1-430B-8862-AE9D13D4E670}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{451D8474-81AF-44E7-8D64-28607FBAC598}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{451D8474-81AF-44E7-8D64-28607FBAC598}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{451D8474-81AF-44E7-8D64-28607FBAC598}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{451D8474-81AF-44E7-8D64-28607FBAC598}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9D8447AA-9DE1-430B-8862-AE9D13D4E670}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9D8447AA-9DE1-430B-8862-AE9D13D4E670}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9D8447AA-9DE1-430B-8862-AE9D13D4E670}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9D8447AA-9DE1-430B-8862-AE9D13D4E670}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{451D8474-81AF-44E7-8D64-28607FBAC598} = {4995AB96-9F06-4351-B05B-1931626AFB05}
+		{9D8447AA-9DE1-430B-8862-AE9D13D4E670} = {1A207329-0982-48AF-906C-E17401F66A0B}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,112 @@
+name: Deploy to QA (CD)
+
+# Runs when a PR is merged into qa (a push to qa).
+# POC note: the "QA environment" is ephemeral (SQL Server container + the app, both on the runner),
+# so the whole pipeline - deploy app, deploy dacpac, health check, sanity, Jira update - is real and repeatable.
+on:
+  push:
+    branches: [qa]
+  workflow_dispatch:
+    inputs:
+      jira_key:
+        description: 'Jira key to update (manual runs)'
+        required: false
+      force_fail:
+        description: 'Demo only: sanity test names to force-fail, separated by ";"'
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  deploy-and-verify:
+    name: Deploy, sanity, report to Jira
+    runs-on: ubuntu-latest
+    environment: qa
+    env:
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      SANITY_FORCE_FAIL: ${{ inputs.force_fail }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - run: dotnet tool install -g microsoft.sqlpackage
+
+      - name: Find the Jira ticket behind this deploy
+        id: key
+        run: |
+          source scripts/jira/lib.sh
+          if [[ -n "${{ inputs.jira_key }}" ]]; then key="${{ inputs.jira_key }}"
+          else
+            pr=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0] | "\(.title) \(.head.ref) \(.body)"' || true)
+            key=$(extract_key "$pr" "$(git log -1 --pretty=%B)" || true)
+          fi
+          echo "key=$key" >> "$GITHUB_OUTPUT"; echo "Jira ticket: ${key:-<none>}"
+
+      - name: Build app and database
+        run: |
+          dotnet publish src/QaPoc.Api -c Release -o publish
+          dotnet build database/QaPoc.Database -c Release
+
+      - name: Deploy database (dacpac -> QA SQL Server)
+        run: |
+          source scripts/db/sql.sh
+          start_sql qa-sql 1433
+          sql qa-sql -Q "CREATE DATABASE QaPoc"
+          sqlpackage /Action:Publish /SourceFile:database/QaPoc.Database/bin/Release/QaPoc.Database.dacpac \
+            /TargetConnectionString:"Server=localhost,1433;Database=QaPoc;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True;Encrypt=False" /Quiet
+
+      - name: Deploy app
+        run: |
+          source scripts/db/sql.sh
+          export ConnectionStrings__Default="Server=localhost,1433;Database=QaPoc;User Id=sa;Password=$SA_PASSWORD;TrustServerCertificate=True"
+          export APP_VERSION="${{ github.sha }}" APP_COMMIT="${{ github.sha }}" ASPNETCORE_URLS=http://localhost:5080
+          nohup dotnet publish/QaPoc.Api.dll > app.log 2>&1 &
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:5080/health && exit 0; sleep 2
+          done
+          echo "::error::Health check failed"; cat app.log; exit 1
+
+      - name: Sanity suite
+        id: sanity
+        run: |
+          scripts/sanity/run.sh http://localhost:5080 sanity-out || true
+          scripts/sanity/grade.sh sanity-out/results.json | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "### Sanity result: $(jq -r .grade sanity-out/grade.json)"
+            jq -r '"\(.reason)\n\n- Critical: \(.critical.passed)/\(.critical.total)\n- Standard: \(.standard.passed)/\(.standard.total) (\(.standard.percent)%)\n\nFailed:\n\(.failed)"' sanity-out/grade.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: GREEN - move ticket to "Deployed to QA"
+        if: steps.sanity.outputs.GRADE == 'GREEN' && steps.key.outputs.key != ''
+        run: scripts/jira/transition.sh "${{ steps.key.outputs.key }}" "Deployed to QA"
+
+      - name: AMBER - comment failed tests for the QA lead
+        if: steps.sanity.outputs.GRADE == 'AMBER' && steps.key.outputs.key != ''
+        run: |
+          scripts/jira/comment.sh "${{ steps.key.outputs.key }}" "$(printf 'QA sanity AMBER - QA lead decision needed.\n%s\nFailed tests:\n%s\nRun: %s/%s/actions/runs/%s' \
+            "$(jq -r .reason sanity-out/grade.json)" "$(jq -r .failed sanity-out/grade.json)" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}")"
+
+      - name: RED - comment on ticket and alert the team
+        if: steps.sanity.outputs.GRADE == 'RED'
+        run: |
+          body="$(printf 'QA sanity RED - deployment failed verification.\n%s\nFailed tests:\n%s\nRun: %s/%s/actions/runs/%s' \
+            "$(jq -r .reason sanity-out/grade.json)" "$(jq -r .failed sanity-out/grade.json)" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}")"
+          [[ -n "${{ steps.key.outputs.key }}" ]] && scripts/jira/comment.sh "${{ steps.key.outputs.key }}" "$body"
+          gh issue create --title "QA sanity RED on ${GITHUB_SHA::7} (${{ steps.key.outputs.key }})" --body "$body" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: sanity-results, path: sanity-out }
+
+      - name: Fail the run on RED
+        if: steps.sanity.outputs.GRADE == 'RED'
+        run: exit 1
