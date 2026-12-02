@@ -13,6 +13,8 @@ jobs:
   jira-gate:
     name: Jira gate
     runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
     env:
       JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
       JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
@@ -87,8 +89,26 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - name: Enable auto-merge (squash)
         env:
           GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN || secrets.GITHUB_TOKEN }}
         run: gh pr merge "${{ github.event.pull_request.number }}" --auto --squash --repo "${{ github.repository }}"
+
+      # A merge made with GITHUB_TOKEN does NOT fire the 'push' trigger of deploy-qa.yml
+      # (GitHub blocks workflow chains started by the default token).
+      # workflow_dispatch is the documented exception, so we start the deploy explicitly.
+      - name: Wait for merge, then trigger the QA deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          KEY: ${{ needs.jira-gate.outputs.key }}
+        run: |
+          for i in $(seq 1 30); do
+            state=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json state -q .state)
+            [[ "$state" == "MERGED" ]] && break
+            echo "PR is $state, waiting..."; sleep 10
+          done
+          [[ "$state" == "MERGED" ]] || { echo "::error::PR not merged in time"; exit 1; }
+          gh workflow run deploy-qa.yml --repo "$GITHUB_REPOSITORY" --ref qa -f jira_key="$KEY"
